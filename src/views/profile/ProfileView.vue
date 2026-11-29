@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount, nextTick, watch } from 'vue'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png'
@@ -498,6 +498,44 @@ function openFormerDetail(item) {
 
 const detailPhoto = computed(() => profileMediaUrl(detail.value?.photo))
 
+watch(orgStructureData, (structure) => {
+  if (!detailVisible.value || !detail.value || !structure) return
+
+  const staffId = detail.value.staff_id
+  const assignmentId = detail.value.assignment_id ?? detail.value.id
+  const levels = Array.isArray(structure.levels) ? structure.levels : []
+  const active = levels
+    .flatMap((level) => (Array.isArray(level.people) ? level.people.map((person) => ({ person, level })) : []))
+    .find(({ person }) => assignmentId && String(person.assignment_id) === String(assignmentId))
+
+  if (active) {
+    detail.value = { ...active.person, level: active.level.level ?? '' }
+    return
+  }
+
+  const former = (Array.isArray(structure.former_officials) ? structure.former_officials : [])
+    .find((person) => (
+      assignmentId && String(person.id) === String(assignmentId)
+    ))
+
+  if (former) {
+    detail.value = {
+      ...former,
+      name: former.nama,
+      title: former.jabatan,
+      level: 'Pejabat Terdahulu',
+    }
+    return
+  }
+
+  const activeForStaff = levels
+    .flatMap((level) => (Array.isArray(level.people) ? level.people.map((person) => ({ person, level })) : []))
+    .find(({ person }) => staffId && String(person.staff_id) === String(staffId))
+  if (activeForStaff) {
+    detail.value = { ...activeForStaff.person, level: activeForStaff.level.level ?? '' }
+  }
+})
+
 // Nilai kosong ditampilkan sebagai "—" supaya detail selalu muncul.
 const dash = (v) => (v === null || v === undefined || v === '' ? '—' : v)
 
@@ -534,7 +572,8 @@ function formatDate(value) {
 function formatDetailMasaJabatan(item) {
   if (item?.level === 'Pejabat Terdahulu') return formatMasaJabatan(item)
   if (item?.start_date) {
-    return `${formatDate(item.start_date)} – ${item.end_date ? formatDate(item.end_date) : 'Sekarang'}`
+    const stillServing = !item.end_date || String(item.end_date) >= todayLocal()
+    return `${formatDate(item.start_date)} – ${stillServing ? 'Sekarang' : formatDate(item.end_date)}`
   }
   if (!item?.start_year && !item?.end_year) return '—'
   if (item.start_year && !item.end_year) return `${item.start_year} – Sekarang`
@@ -562,11 +601,32 @@ const detailTermEnd = computed(() => (
 // Riwayat jabatan: SK hanya berupa teks (nomor SK, atau nama file yang diunggah admin), tanpa tautan dokumen.
 const detailHistory = computed(() => {
   const d = detail.value
-  // assignments = penugasan (dari ERD baru), position_history = daftar SK tambahan di form admin.
-  const raw = [
-    ...(Array.isArray(d?.assignments) ? d.assignments : []),
-    ...(Array.isArray(d?.position_history) ? d.position_history : []),
-  ]
+  const assignments = (Array.isArray(d?.assignments) ? d.assignments : [])
+    .map((item) => ({
+      ...item,
+      kind: 'assignment',
+      is_current: String(item.id) === String(d?.assignment_id),
+    }))
+  const currentAssignment = assignments.find((item) => item.is_current)
+  const duplicateCurrentPeriod = (item) => currentAssignment
+    && item !== currentAssignment
+    && String(item.position ?? '').trim().toLowerCase() === String(currentAssignment.position ?? '').trim().toLowerCase()
+    && String(item.region_name ?? '').trim().toLowerCase() === String(currentAssignment.region_name ?? '').trim().toLowerCase()
+    && String(item.start_date ?? '') === String(currentAssignment.start_date ?? '')
+  const distinctAssignments = assignments.filter((item) => !duplicateCurrentPeriod(item))
+  const formerAssignment = d?.level === 'Pejabat Terdahulu' && d?.title
+    ? [{
+        kind: 'assignment',
+        position: d.title,
+        region_name: d.padukuhan,
+        start_date: d.start_date,
+        end_date: d.end_date,
+        id: d.id,
+      }]
+    : []
+  const skHistory = (Array.isArray(d?.position_history) ? d.position_history : [])
+    .map((item) => ({ ...item, kind: 'sk' }))
+  const raw = [...distinctAssignments, ...formerAssignment, ...skHistory]
   const seen = new Set()
   return raw
     .map((h) => ({
@@ -576,16 +636,22 @@ const detailHistory = computed(() => {
       official: h.official || h.sk_issuer,
       document: h.document || h.sk_document,
     }))
-    .filter((h) => h.sk || h.date || h.official || h.document)
+    .filter((h) => h.kind === 'assignment'
+      ? Boolean(h.position || h.start_date || h.end_date || h.region_name)
+      : Boolean(h.sk || h.date || h.official || h.document))
     .filter((h) => {
-      const key = `${h.sk ?? ''}|${h.document ?? ''}`
+      const key = h.kind === 'assignment'
+        ? `assignment|${h.id ?? ''}|${h.position ?? ''}|${h.start_date ?? ''}|${h.end_date ?? ''}`
+        : `sk|${h.sk ?? ''}|${h.document ?? ''}|${h.date ?? ''}`
       if (seen.has(key)) return false
       seen.add(key)
       return true
     })
     .map((h) => ({
       ...h,
-      title: h.sk || h.document_name || (h.document ? String(h.document).split('/').pop() : ''),
+      title: h.kind === 'assignment'
+        ? h.position
+        : (h.sk || h.document_name || (h.document ? String(h.document).split('/').pop() : '')),
     }))
 })
 
@@ -816,6 +882,29 @@ async function loadProfile() {
   nextTick(observeRevealElements)
 }
 
+let organizationRefreshTimer = null
+let organizationRefreshInFlight = false
+
+async function refreshOrganization() {
+  if (organizationRefreshInFlight || document.hidden) return
+  organizationRefreshInFlight = true
+
+  try {
+    const data = await getOrganizationalStructures()
+    orgStructureData.value = data?.[0] ?? null
+    writeProfileCache({ orgStructure: orgStructureData.value })
+    nextTick(observeRevealElements)
+  } catch (error) {
+    console.warn('[profile] Gagal menyegarkan struktur organisasi:', error)
+  } finally {
+    organizationRefreshInFlight = false
+  }
+}
+
+function refreshOrganizationWhenVisible() {
+  if (!document.hidden) void refreshOrganization()
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Lifecycle                                                                 */
 /* -------------------------------------------------------------------------- */
@@ -848,6 +937,9 @@ onMounted(() => {
   window.addEventListener('scroll', onHeroScroll, { passive: true })
   nextTick(observeRevealElements)
   loadProfile()
+  organizationRefreshTimer = window.setInterval(refreshOrganization, 15000)
+  window.addEventListener('focus', refreshOrganizationWhenVisible)
+  document.addEventListener('visibilitychange', refreshOrganizationWhenVisible)
 })
 
 onBeforeUnmount(() => {
@@ -857,6 +949,9 @@ onBeforeUnmount(() => {
   leafletMap = null
   window.history.scrollRestoration = 'auto'
   window.removeEventListener('scroll', onHeroScroll)
+  if (organizationRefreshTimer) window.clearInterval(organizationRefreshTimer)
+  window.removeEventListener('focus', refreshOrganizationWhenVisible)
+  document.removeEventListener('visibilitychange', refreshOrganizationWhenVisible)
   if (rafId) cancelAnimationFrame(rafId)
 })
 </script>
@@ -1560,9 +1655,19 @@ onBeforeUnmount(() => {
               <li v-for="(h, hi) in detailHistory" :key="hi" class="relative rounded-xl border border-slate-100 bg-white p-3 shadow-sm">
                 <span class="absolute -left-[1.6rem] top-4 h-3 w-3 rounded-full border-2 border-white bg-blue-500 shadow-[0_0_0_2px_#93c5fd]" />
 
-                <p v-if="h.title" class="m-0 break-words text-sm font-bold text-slate-800">SK: {{ h.title }}</p>
+                <p v-if="h.kind === 'assignment' && h.title" class="m-0 break-words text-sm font-bold text-slate-800">
+                  Jabatan: {{ h.title }}
+                </p>
+                <p v-else-if="h.title" class="m-0 break-words text-sm font-bold text-slate-800">SK: {{ h.title }}</p>
 
                 <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                  <span v-if="h.kind === 'assignment' && (h.start_date || h.end_date)" class="inline-flex items-center gap-1.5">
+                    <i class="pi pi-calendar text-[10px] text-blue-500" />
+                    Masa: {{ h.start_date ? formatDate(h.start_date) : '—' }} – {{ h.is_current || !h.end_date ? 'Sekarang' : formatDate(h.end_date) }}
+                  </span>
+                  <span v-if="h.kind === 'assignment' && h.region_name" class="inline-flex items-center gap-1.5">
+                    <i class="pi pi-map-marker text-[10px] text-blue-500" /> {{ h.region_name }}
+                  </span>
                   <span v-if="h.date" class="inline-flex items-center gap-1.5">
                     <i class="pi pi-calendar text-[10px] text-blue-500" /> Tgl: {{ formatDate(h.date) }}
                   </span>

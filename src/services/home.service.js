@@ -1,7 +1,11 @@
 import api from './api'
 
-// v3: jumlah berita (4) & aduan (3) berubah, jadi cache lama (v2) tidak dipakai lagi.
-const HOME_CACHE_KEY = 'sibimo-public-home-v5'
+// v4: cache lama sudah tidak dipakai; data home direvalidasi dari API.
+const HOME_CACHE_KEY = 'sibimo-public-home-v6'
+const getFresh = (path) => api.get(path, {
+  params: { _public_refresh: Date.now() },
+  headers: { 'Cache-Control': 'no-cache' },
+})
 
 const DAY_NAMES = ['MINGGU', 'SENIN', 'SELASA', 'RABU', 'KAMIS', 'JUMAT', 'SABTU']
 const MONTH_NAMES = [
@@ -264,11 +268,11 @@ function normalizeOrganization(items) {
    di backend, coba /complaints (endpoint daftar aduan yang dipakai service aduan). */
 async function fetchComplaintsResponse() {
   try {
-    return await api.get('/public/complaints')
+    return await getFresh('/public/complaints')
   } catch (error) {
     if (error?.response?.status !== 404) throw error
     console.warn('[Home] /public/complaints tidak ditemukan (404), mencoba /complaints.')
-    return api.get('/complaints')
+    return getFresh('/complaints')
   }
 }
 
@@ -291,12 +295,12 @@ export function writeHomeCache(data) {
 
 export async function fetchHomeData() {
   const requests = {
-    news: api.get('/news').then((response) => normalizeNews(unwrapList(response))),
-    agendas: api.get('/agendas').then((response) => normalizeAgendas(unwrapList(response))),
-    potentials: api.get('/village-potentials').then((response) => normalizePotentials(unwrapList(response))),
-    galleries: api.get('/galleries').then((response) => normalizeGalleries(unwrapList(response))),
+    news: getFresh('/news').then((response) => normalizeNews(unwrapList(response))),
+    agendas: getFresh('/agendas').then((response) => normalizeAgendas(unwrapList(response))),
+    potentials: getFresh('/village-potentials').then((response) => normalizePotentials(unwrapList(response))),
+    galleries: getFresh('/galleries').then((response) => normalizeGalleries(unwrapList(response))),
     complaints: fetchComplaintsResponse().then((response) => normalizeComplaints(unwrapList(response))),
-    organization: api.get('/organizational-structures').then((response) => normalizeOrganization(unwrapOrganization(response))),
+    organization: getFresh('/organizational-structures').then((response) => normalizeOrganization(unwrapOrganization(response))),
   }
 
   const entries = Object.entries(requests)

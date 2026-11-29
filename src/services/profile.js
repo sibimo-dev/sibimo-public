@@ -2,7 +2,7 @@ import api from './api'
 
 const unwrap = (request) => request.then((response) => response.data?.data ?? response.data)
 const freshGet = (path) => api.get(path, { params: { _profile: Date.now() } })
-const PROFILE_CACHE_KEY = 'sibimo-public-profile-v1'
+const PROFILE_CACHE_KEY = 'sibimo-public-profile-v3'
 
 export function readProfileCache() {
   try {
@@ -48,7 +48,7 @@ const backendOrigin = String(api.defaults.baseURL || '').replace(/\/api\/?$/, ''
 export function profileMediaUrl(path) {
   if (!path || typeof path !== 'string') return null
   if (/^https?:\/\//i.test(path)) return path
-  const clean = path.replace(/^storage\//, '')
+  const clean = path.replace(/^\/?storage\//i, '').replace(/^\/+/, '')
   return `${backendOrigin}/storage/${clean}`
 }
 
