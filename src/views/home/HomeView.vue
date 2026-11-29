@@ -418,11 +418,15 @@ onMounted(() => {
   void loadHome();
 });
 
-// Polling tiap 5 detik agar seluruh konten beranda (berita, agenda, potensi, galeri, dsb) update otomatis tanpa refresh
-const HOME_POLL_INTERVAL = 5000; // 5 detik
+// Segarkan konten saat pengguna kembali ke tab dan berkala selama beranda terbuka.
+const HOME_POLL_INTERVAL = 15000;
 let homePollTimer = null;
+let homePollInFlight = false;
 
 async function pollHomeData() {
+  if (document.hidden || homePollInFlight) return;
+  homePollInFlight = true;
+
   try {
     const fresh = await fetchHomeData();
     if (fresh?.data && Object.keys(fresh.data).length) {
@@ -431,11 +435,19 @@ async function pollHomeData() {
     }
   } catch {
     // silent — jangan ganggu UX kalau gagal polling
+  } finally {
+    homePollInFlight = false;
   }
+}
+
+function refreshHomeWhenVisible() {
+  if (!document.hidden) void pollHomeData();
 }
 
 onMounted(() => {
   homePollTimer = setInterval(pollHomeData, HOME_POLL_INTERVAL);
+  window.addEventListener('focus', refreshHomeWhenVisible);
+  document.addEventListener('visibilitychange', refreshHomeWhenVisible);
 });
 
 onMounted(() => {
@@ -450,6 +462,8 @@ onBeforeUnmount(() => {
   if (orgAutoplayTimer) clearInterval(orgAutoplayTimer);
   clearInterval(newsTimer);
   if (homePollTimer) clearInterval(homePollTimer);
+  window.removeEventListener('focus', refreshHomeWhenVisible);
+  document.removeEventListener('visibilitychange', refreshHomeWhenVisible);
 });
 </script>
 
