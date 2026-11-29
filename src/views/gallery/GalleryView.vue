@@ -3,6 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import Select from 'primevue/select'
 import Button from 'primevue/button'
 import Tag from 'primevue/tag'
+import Image from 'primevue/image'
 import api from '@/services/api'
 
 const unwrap = (request) => request.then((response) => response.data.data)
@@ -19,9 +20,11 @@ const apiCategories = ref([])
 const events = ref([])
 let galleryPollTimer = null
 
+// Deskripsi lama bisa berupa HTML; ubah jadi teks biasa dengan baris baru tetap terjaga.
 function stripHtml(html) {
   if (!html) return ''
-  return new DOMParser().parseFromString(html, 'text/html').body.textContent.trim()
+  const withBreaks = String(html).replace(/<\/(p|div|h[1-6]|li|blockquote)>|<br\s*\/?>/gi, '\n')
+  return (new DOMParser().parseFromString(withBreaks, 'text/html').body.textContent ?? '').trim()
 }
 
 function toEvent(g) {
@@ -243,6 +246,24 @@ function styleFor(slug) {
   if (!slug || slug === 'all') return defaultStyle
   return categoryStyles[slug] || fallbackStyles[hashString(slug) % fallbackStyles.length]
 }
+
+// Masonry: hitung berapa baris 1px yang dipakai tiap kartu supaya bisa naik mengisi gap.
+const ROW_GAP = 24 // = jarak vertikal antar kartu (px); ubah di sini, bukan di class gap
+
+const vMasonryItem = {
+  mounted(el) {
+    const update = () => {
+      // offsetHeight tidak terpengaruh transform (hover/translate/scale)
+      el.style.gridRowEnd = `span ${Math.ceil(el.offsetHeight + ROW_GAP)}`
+    }
+    update()
+    el._masonryRO = new ResizeObserver(update)
+    el._masonryRO.observe(el)
+  },
+  beforeUnmount(el) {
+    el._masonryRO?.disconnect()
+  },
+}
 </script>
 
 <template>
@@ -313,7 +334,7 @@ function styleFor(slug) {
         </div>
       </aside>
 
-      <div>
+      <div class="min-w-0">
         <div v-if="loading" class="py-14 text-center text-sm text-muted">
           <i class="pi pi-spin pi-spinner mb-3 block text-3xl text-muted/40" />
           Memuat galeri...
@@ -342,12 +363,13 @@ function styleFor(slug) {
           enter-active-class="transition-all! duration-[550ms]! ease-[cubic-bezier(0.34,1.56,0.64,1)]! motion-reduce:transition-none!"
           leave-active-class="absolute transition-all! duration-[250ms]! motion-reduce:transition-none!"
           leave-to-class="opacity-0 scale-95"
-          class="grid grid-cols-1 gap-6 sm:grid-cols-2"
+          class="grid grid-flow-dense auto-rows-[1px] grid-cols-1 items-start gap-x-6 gap-y-0 sm:grid-cols-2"
         >
           <article
             v-for="(event, i) in visibleEvents"
             :key="event.id"
-            class="group relative overflow-hidden rounded-2xl border border-border-default bg-surface transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
+            v-masonry-item
+            class="group relative min-w-0 overflow-hidden rounded-2xl border border-border-default bg-surface transition-all duration-300 hover:-translate-y-1 hover:shadow-xl"
             :class="[styleFor(event.category).ring, cardDelays[i % pageSize]]"
           >
             <span class="absolute inset-x-0 top-0 z-10 h-1" :class="styleFor(event.category).topBar" />
@@ -357,11 +379,13 @@ function styleFor(slug) {
                 class="relative flex h-44 w-full items-center justify-center overflow-hidden transition-transform duration-500 group-hover:scale-105"
                 :class="!event.image && ['bg-gradient-to-br bg-[length:200%_200%]', styleFor(event.category).imageGrad]"
               >
-                <img
+                <Image
                   v-if="event.image"
                   :src="event.image"
                   :alt="event.title"
-                  class="h-full w-full object-cover object-[center_35%]"
+                  preview
+                  class="block h-full w-full cursor-zoom-in"
+                  image-class="h-full w-full object-cover object-[center_35%]"
                 />
                 <template v-else>
                   <i class="pi pi-image text-3xl opacity-40" :class="styleFor(event.category).location" />
@@ -382,12 +406,12 @@ function styleFor(slug) {
             <div class="p-5 pt-7">
               <div class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide" :class="styleFor(event.category).location">
                 <i class="pi pi-map-marker text-[11px]" />
-                <span>{{ event.location }}</span>
+                <span class="min-w-0 break-words">{{ event.location }}</span>
               </div>
-              <h3 class="mt-2 text-lg font-bold leading-snug text-heading">
+              <h3 class="mt-2 break-words text-lg font-bold leading-snug text-heading">
                 {{ event.title }}
               </h3>
-              <p class="mt-2 text-sm leading-relaxed text-muted line-clamp-3">
+              <p class="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-muted">
                 {{ event.description }}
               </p>
               <Tag

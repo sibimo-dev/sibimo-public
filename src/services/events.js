@@ -6,6 +6,20 @@ const MONTH_NAMES = [
   "Juli", "Agustus", "September", "Oktober", "November", "Desember",
 ];
 
+const IMAGE_RE = /\.(png|jpe?g|gif|webp|avif)(\?.*)?$/i;
+
+// Jika backend mengembalikan path relatif (/storage/...), tambahkan origin API
+function resolveFileUrl(url) {
+  if (!url) return null;
+  if (/^(https?:)?\/\//i.test(url) || url.startsWith("data:")) return url;
+  try {
+    const origin = new URL(api.defaults.baseURL, window.location.origin).origin;
+    return origin + (url.startsWith("/") ? url : `/${url}`);
+  } catch {
+    return url;
+  }
+}
+
 function parseDateSafe(dateString) {
   if (!dateString) return new Date();
   const datePart = dateString.split("T")[0]; // buang bagian jam kalau ada (mis. "2026-09-06T00:00:00.000000Z")
@@ -28,6 +42,9 @@ function mapAgendaItem(agenda, index) {
     event: agenda.title,
     place: agenda.location || "-",
     attendee: agenda.attendee || "Seluruh Warga",
+    attachmentUrl: resolveFileUrl(agenda.attachment_url),
+    attachmentName: agenda.attachment_name ?? agenda.attachment_url?.split("/").pop() ?? null,
+    attachmentIsImage: IMAGE_RE.test(agenda.attachment_url ?? ""),
     _eventDate: agenda.event_date,
   };
 }
@@ -51,6 +68,7 @@ function groupByMonth(agendas) {
         dayHighlight: String(d.getDate()).padStart(2, "0"),
         title: `Agenda ${MONTH_NAMES[d.getMonth()]} ${d.getFullYear()}`,
         location: "Kalurahan Bimomartani",
+        coverImage: null,
         excerpt: "",
         items: [],
       });
@@ -60,10 +78,13 @@ function groupByMonth(agendas) {
 
   return Array.from(groups.values()).map((group) => {
     const itemTitles = group.items.slice(0, 3).map((a) => a.title).join(", ");
+    const items = group.items.map(mapAgendaItem);
+    const coverImage = items.find((agenda) => agenda.attachmentUrl && agenda.attachmentIsImage)?.attachmentUrl ?? null;
     return {
       ...group,
+      coverImage,
       excerpt: itemTitles ? `${itemTitles}, dan agenda lainnya.` : "Belum ada agenda pada bulan ini.",
-      items: group.items.map(mapAgendaItem),
+      items,
     };
   });
 }
