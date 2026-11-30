@@ -1,4 +1,5 @@
 import { LETTER_REGISTRY } from "@/data/letterRegistry";
+import { HIDDEN_PUBLIC_SLUGS } from "@/data/letterCatalog";
 
 /* Auto-load semua file surat (1 surat = 1 file .vue):
      views/services/letters/<group>/<slug>.vue
@@ -8,7 +9,7 @@ import { LETTER_REGISTRY } from "@/data/letterRegistry";
 const letterFiles = import.meta.glob("@/views/services/letters/*/*.vue");
 
 function letterRoutes(flow) {
-  return LETTER_REGISTRY.filter((l) => l.flow === flow).flatMap((l) => {
+  return LETTER_REGISTRY.filter((l) => l.flow === flow && !HIDDEN_PUBLIC_SLUGS.has(l.slug)).flatMap((l) => {
     const suffix = `/letters/${l.group}/${l.slug}.vue`;
     const key = Object.keys(letterFiles).find((k) => k.endsWith(suffix));
     if (!key) {

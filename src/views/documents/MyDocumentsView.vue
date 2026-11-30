@@ -1,5 +1,6 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import Button from "primevue/button";
 import Dialog from "primevue/dialog";
 import Message from "primevue/message";
@@ -61,8 +62,12 @@ function getLetterStatus(status) {
 const letterStatusOrder = ["submitted", "verified", "authorized", "completed"];
 
 const store = useSubmissionCheckStore();
+const route = useRoute();
+const router = useRouter();
 
 const isRefreshing = ref(false);
+const isLoadingShared = ref(false);
+const sharedLinkError = ref("");
 const refreshError = ref("");
 const pdfError = ref("");
 const busyKey = ref(""); // "<request_code>:preview" atau "<request_code>:download"
@@ -125,6 +130,18 @@ function downloadHint(item) {
 }
 
 async function refresh() {
+  if (store.shareToken) {
+    isRefreshing.value = true;
+    refreshError.value = "";
+    try {
+      store.updateItems(await lookupSubmissions({ accessToken: store.shareToken }));
+    } catch (error) {
+      refreshError.value = await getSubmissionErrorMessage(error, "Tautan akses sudah tidak berlaku. Minta admin mengirim tautan baru.");
+    } finally {
+      isRefreshing.value = false;
+    }
+    return;
+  }
   if (!store.nik || !store.requestCode) return;
   isRefreshing.value = true;
   refreshError.value = "";
@@ -146,7 +163,12 @@ async function openPdf(item, { download }) {
   pdfError.value = "";
   busyKey.value = `${item.request_code}:${download ? "download" : "preview"}`;
   try {
-    const blob = await fetchSubmissionPdf({ requestCode: item.request_code, nik: store.nik, download });
+    const blob = await fetchSubmissionPdf({
+      requestCode: item.request_code,
+      nik: store.nik,
+      accessToken: store.shareToken,
+      download,
+    });
     const url = URL.createObjectURL(blob);
 
     if (download) {
@@ -170,7 +192,25 @@ async function openPdf(item, { download }) {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  const accessToken = typeof route.query.access === "string" ? route.query.access : "";
+  if (accessToken) {
+    isLoadingShared.value = true;
+    sharedLinkError.value = "";
+    store.clear();
+    try {
+      const items = await lookupSubmissions({ accessToken });
+      if (!items.length) throw new Error("Pengajuan tidak ditemukan.");
+      store.setSharedResult({ accessToken, items });
+      await router.replace({ name: "my-documents", query: {} });
+    } catch (error) {
+      sharedLinkError.value = await getSubmissionErrorMessage(error, "Tautan akses tidak valid atau sudah kedaluwarsa.");
+    } finally {
+      isLoadingShared.value = false;
+    }
+    return;
+  }
+
   // Hasil dari beranda baru saja diambil; segarkan hanya kalau datanya sudah agak lama.
   if (store.hasResult && Date.now() - store.checkedAt > 60000) refresh();
 });
@@ -181,7 +221,12 @@ onBeforeUnmount(releasePreview);
 <template>
   <div class="mx-auto w-full max-w-4xl px-4 py-8 sm:px-6 sm:py-10">
     <!-- Belum ada hasil (mis. halaman dibuka langsung): tampilkan form -->
-    <div v-if="!store.hasResult" class="py-4 sm:py-8">
+    <div v-if="isLoadingShared" class="rounded-2xl border border-border-default bg-surface p-6 text-center text-muted">
+      Memuat tautan akses pengajuan...
+    </div>
+
+    <div v-else-if="!store.hasResult" class="py-4 sm:py-8">
+      <Message v-if="sharedLinkError" severity="error" :closable="false" class="mb-4">{{ sharedLinkError }}</Message>
       <SubmissionCheckForm />
     </div>
 
@@ -191,7 +236,8 @@ onBeforeUnmount(releasePreview);
           <h1 class="font-heading font-extrabold text-2xl sm:text-3xl text-heading m-0">Cek Pengajuan</h1>
           <p class="text-sm text-muted mt-1 mb-0">
             Status pengajuan <span class="font-mono font-semibold text-heading">{{ store.requestCode }}</span>
-            untuk NIK {{ store.maskedNik }}.
+            <template v-if="store.shareToken"> · tautan akses aman</template>
+            <template v-else> untuk NIK {{ store.maskedNik }}.</template>
           </p>
         </div>
         <div class="flex flex-wrap gap-2">
