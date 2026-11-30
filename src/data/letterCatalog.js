@@ -3,7 +3,10 @@ import { GENERAL_CATEGORIES as ALL_CATEGORIES, LETTER_REGISTRY as ALL_LETTERS } 
 /* Surat Balasan & Perintah tidak ditampilkan ke publik (hanya dipakai internal/kantor).
    Entri tetap ada di letterRegistry.js supaya template & route tidak hilang. */
 const HIDDEN_CATEGORIES = new Set(["balasan", "perintah"]);
-const HIDDEN_PUBLIC_SLUGS = new Set(["permit-followup-letter"]); // Surat Tindak Lanjut Permohonan Izin (jenis Balasan)
+export const HIDDEN_PUBLIC_SLUGS = new Set([
+  "permit-followup-letter", // Surat Tindak Lanjut Permohonan Izin (jenis Balasan)
+  "divorce-lawsuit-letter", // Surat Permohonan Cerai hanya dikelola melalui admin.
+]);
 
 /* Surat penduduk/tinggal sementara hanya untuk warga luar yang NIK-nya belum terdaftar.
    Tidak ditampilkan di katalog Layanan Warga (terdaftar); entri tetap ada di letterRegistry.js

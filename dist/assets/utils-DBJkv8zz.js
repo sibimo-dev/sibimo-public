@@ -1,0 +1,1 @@
+import{M as e,ft as t,st as n}from"./index-DUHzJm7A.js";function r(){t({variableName:e(`scrollbar.width`).name})}function i(){n({variableName:e(`scrollbar.width`).name})}export{i as n,r as t};
