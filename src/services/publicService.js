@@ -23,11 +23,18 @@ export default {
   // Cek Pengajuan: POST supaya NIK tidak masuk URL. Endpoint ada di backend (LetterRequestController).
   lookupLetterRequests: ({ nik, requestCode }) =>
     api.post('/public/letter-requests/lookup', { nik, request_code: requestCode }),
+  lookupSharedLetterRequest: (token) =>
+    api.post('/public/letter-requests/shared-lookup', { token }),
   getLetterRequestPdf: ({ requestCode, nik, download = false }) =>
     api.post(
       `/public/letter-requests/${encodeURIComponent(requestCode)}/pdf`,
       { nik, download },
       { responseType: 'blob', timeout: 30000 }, // membuat PDF bisa lebih lama dari batas default 8 detik
     ),
+  getSharedLetterRequestPdf: ({ token, download = false }) =>
+    api.post('/public/letter-requests/shared-pdf', { token, download }, {
+      responseType: 'blob',
+      timeout: 30000,
+    }),
   submitFeedback: (payload) => api.post('/feedbacks', payload),
 }

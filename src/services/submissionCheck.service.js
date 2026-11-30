@@ -103,7 +103,12 @@ function buildMockPdf(requestCode) {
   return new Blob([pdf], { type: "application/pdf" });
 }
 
-export async function lookupSubmissions({ nik, requestCode }) {
+export async function lookupSubmissions({ nik, requestCode, accessToken }) {
+  if (accessToken) {
+    const res = await publicService.lookupSharedLetterRequest(accessToken);
+    return res.data?.data ?? [];
+  }
+
   if (USE_MOCK) {
     console.info("[SIBIMO] Cek Pengajuan memakai DATA CONTOH (mode mock aktif).");
     await wait(600);
@@ -115,13 +120,15 @@ export async function lookupSubmissions({ nik, requestCode }) {
   return onlyRequested(Array.isArray(data) ? data : [], requestCode);
 }
 
-export async function fetchSubmissionPdf({ requestCode, nik, download = false }) {
+export async function fetchSubmissionPdf({ requestCode, nik, accessToken, download = false }) {
   if (USE_MOCK) {
     await wait(400);
     return buildMockPdf(requestCode);
   }
 
-  const res = await publicService.getLetterRequestPdf({ requestCode, nik, download });
+  const res = accessToken
+    ? await publicService.getSharedLetterRequestPdf({ token: accessToken, download })
+    : await publicService.getLetterRequestPdf({ requestCode, nik, download });
   return res.data;
 }
 

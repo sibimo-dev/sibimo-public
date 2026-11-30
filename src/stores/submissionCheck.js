@@ -20,6 +20,7 @@ function persistState(state) {
       JSON.stringify({
         nik: state.nik,
         requestCode: state.requestCode,
+        shareToken: state.shareToken,
         items: state.items,
         checkedAt: state.checkedAt,
       }),
@@ -34,6 +35,7 @@ export const useSubmissionCheckStore = defineStore("submissionCheck", {
   state: () => ({
     nik: "",
     requestCode: "",
+    shareToken: "",
     items: [],
     checkedAt: 0,
     ...(loadPersistedState() ?? {}),
@@ -46,6 +48,15 @@ export const useSubmissionCheckStore = defineStore("submissionCheck", {
     setResult({ nik, requestCode, items }) {
       this.nik = nik;
       this.requestCode = requestCode;
+      this.shareToken = "";
+      this.items = items;
+      this.checkedAt = Date.now();
+      persistState(this);
+    },
+    setSharedResult({ accessToken, items }) {
+      this.nik = "";
+      this.requestCode = items[0]?.request_code ?? "";
+      this.shareToken = accessToken;
       this.items = items;
       this.checkedAt = Date.now();
       persistState(this);
@@ -58,6 +69,7 @@ export const useSubmissionCheckStore = defineStore("submissionCheck", {
     clear() {
       this.nik = "";
       this.requestCode = "";
+      this.shareToken = "";
       this.items = [];
       this.checkedAt = 0;
       if (typeof window !== "undefined") {
